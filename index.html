@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Slope 3D Web</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="score">Score: 0</div>
+    <canvas id="gameCanvas"></canvas>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.156.1/build/three.min.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: black;
+    font-family: sans-serif;
+    color: white;
+}
+
+canvas {
+    display: block;
+}
+
+#score {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    font-size: 24px;
+    z-index: 10;
+}
+// --- Escena, cámara y renderer ---
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x000000, 0, 100);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gameCanvas'), antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+// --- Luz ---
+const light = new THREE.DirectionalLight(0xffffff, 1);
+light.position.set(0, 10, 10);
+scene.add(light);
+
+// --- Jugador ---
+const playerGeo = new THREE.SphereGeometry(0.5, 32, 32);
+const playerMat = new THREE.MeshStandardMaterial({ color: 0xff0000, emissive: 0xff0000 });
+const player = new THREE.Mesh(playerGeo, playerMat);
+player.position.y = 0.5;
+scene.add(player);
+
+// --- Variables de movimiento ---
+let moveSpeed = 0.1;
+let lateralSpeed = 0.2;
+const keys = {left:false, right:false};
+document.addEventListener('keydown', e=>{ 
+    if(e.key=='ArrowLeft'||e.key=='a') keys.left=true; 
+    if(e.key=='ArrowRight'||e.key=='d') keys.right=true; 
+});
+document.addEventListener('keyup', e=>{ 
+    if(e.key=='ArrowLeft'||e.key=='a') keys.left=false; 
+    if(e.key=='ArrowRight'||e.key=='d') keys.right=false; 
+});
+
+// --- Pista infinita ---
+const segmentLength = 10;
+const trackWidth = 4;
+const trackSegments = [];
+const obstacles = [];
+
+function createSegment(z){
+    const mat = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc });
+    const segment = new THREE.Mesh(new THREE.BoxGeometry(trackWidth,0.5,segmentLength), mat);
+    segment.position.set(0,-0.25,z);
+    scene.add(segment);
+    trackSegments.push(segment);
+
+    // Obstáculo aleatorio
+    if(Math.random() > 0.5){
+        const obsMat = new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0xffff00 });
+        const obs = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), obsMat);
+        obs.position.set((Math.random()-0.5)*(trackWidth-1),0.5,z + segmentLength/2 - 2);
+        scene.add(obs);
+        obstacles.push(obs);
+    }
+}
+
+// Inicializar pista
+for(let i=0;i<20;i++) createSegment(i*segmentLength);
+
+// --- Cámara ---
+camera.position.set(0,3,-6);
+camera.lookAt(player.position);
+
+// --- Puntuación ---
+let score = 0;
+const scoreDiv = document.getElementById('score');
+
+// --- Loop principal ---
+function animate(){
+    requestAnimationFrame(animate);
+
+    // Movimiento lateral
+    if(keys.left) player.position.x -= lateralSpeed;
+    if(keys.right) player.position.x += lateralSpeed;
+
+    // Mantener dentro de pista
+    if(player.position.x > trackWidth/2 - 0.5) player.position.x = trackWidth/2 - 0.5;
+    if(player.position.x < -trackWidth/2 + 0.5) player.position.x = -trackWidth/2 + 0.5;
+
+    // Movimiento hacia adelante
+    player.position.z += moveSpeed;
+    moveSpeed += 0.00002; // aceleración progresiva
+
+    // Actualizar cámara
+    camera.position.z = player.position.z - 6;
+    camera.position.x = player.position.x;
+    camera.lookAt(player.position);
+
+    // Crear nueva pista si es necesario
+    const lastSegmentZ = trackSegments[trackSegments.length-1].position.z;
+    if(player.position.z + 50 > lastSegmentZ) createSegment(lastSegmentZ + segmentLength);
+
+    // Eliminar segmentos y obstáculos atrás
+    while(trackSegments.length && trackSegments[0].position.z < player.position.z - 20){
+        scene.remove(trackSegments[0]);
+        trackSegments.shift();
+    }
+    while(obstacles.length && obstacles[0].position.z < player.position.z - 2){
+        scene.remove(obstacles[0]);
+        obstacles.shift();
+    }
+
+    // Colisiones simples
+    for(const obs of obstacles){
+        if(player.position.distanceTo(obs.position) < 0.7){
+            moveSpeed = 0;
+            scoreDiv.innerHTML += " - GAME OVER";
+        }
+    }
+
+    // Actualizar puntuación
+    score = Math.floor(player.position.z);
+    scoreDiv.innerHTML = "Score: " + score;
+
+    renderer.render(scene,camera);
+}
+
+animate();
+
+// --- Ajustar tamaño de ventana ---
+window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
